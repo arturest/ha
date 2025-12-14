@@ -1,0 +1,68 @@
+blueprint:
+  name: Boiler control from multiple climate zones
+  description: >
+    Creates a template switch that turns a boiler on when more than one
+    heating area is requesting heat and at least one thermostat is below
+    its target temperature.
+  domain: switch
+  input:
+    climates:
+      name: Climate entities
+      description: Select all thermostat climate entities
+      selector:
+        entity:
+          domain: climate
+          multiple: true
+    heater_switch:
+      name: Boiler / Heater switch
+      description: The switch entity that controls the boiler
+      selector:
+        entity:
+          domain: switch
+
+switch:
+  - platform: template
+    switches:
+      boiler:
+        value_template: >
+          {% set climates = !input climates %}
+
+          {% set climates_heating =
+            climates
+            | expand
+            | selectattr('state','in',['heat','auto'])
+            | map(attribute='entity_id')
+            | list
+          %}
+
+          {% set more_than_one_heating_area =
+            climates_heating
+            | map('area_name')
+            | unique
+            | list
+            | count > 1
+          %}
+
+          {% set heat = climates_heating | count > 0 %}
+
+          {% set result = namespace(r=false) %}
+
+          {% for climate in climates_heating %}
+            {% set result.r =
+              result.r
+              or (state_attr(climate,'temperature')
+                  > state_attr(climate,'current_temperature'))
+            %}
+          {% endfor %}
+
+          {{ more_than_one_heating_area and heat and result.r }}
+
+        turn_on:
+          service: switch.turn_on
+          target:
+            entity_id: !input heater_switch
+
+        turn_off:
+          service: switch.turn_off
+          target:
+            entity_id: !input heater_switch
